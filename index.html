@@ -121,12 +121,14 @@
     background:#fff1d2; box-shadow:0 0 4px #1b1014; opacity:.85; }
   #guia-3d .toque-3d { display:none; position:absolute; top:95px; left:50%; transform:translateX(-50%); max-width:80vw; width:max-content; margin:0;
     background:#191318e4; color:#f1d7b6; border:1px solid #665044; padding:5px 9px; font:600 .73rem var(--mono); text-align:center; }
+  #guia-3d #dica-mouse-3d { display:block; }
   #rumo-3d { position:absolute; top:132px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:6px;
     color:#f1c88d; background:#21171bdc; border:1px solid #745343; border-radius:3px; padding:4px 7px; font:600 .74rem var(--mono); }
   #rumo-3d span { display:grid; place-items:center; width:19px; height:19px; transform-origin:center; }
   #lampiao-3d { position:absolute; height:clamp(77px,19vh,175px); width:auto; right:22%; bottom:-1.7%;
     image-rendering:auto; filter:drop-shadow(0 4px 18px #db89524d); transform-origin:top center; }
   @media (pointer:coarse) {
+    #opcao-mouse-3d { display:none; }
     #guia-3d .toque-3d { display:block; }
     #lampiao-3d { right:38%; bottom:9%; height:clamp(57px,15vh,111px); }
   }
@@ -278,6 +280,7 @@
 <div id="guia-3d" hidden>
   <span class="mira" aria-hidden="true"></span>
   <p class="toque-3d">Deslize no cenário para olhar ao redor</p>
+  <p class="toque-3d" id="dica-mouse-3d" hidden>Clique no cenário para centralizar o mouse</p>
   <div id="rumo-3d" hidden><span id="seta-3d" aria-hidden="true">▲</span><b>Carro</b></div>
   <img id="lampiao-3d" alt="" aria-hidden="true">
 </div>
@@ -356,6 +359,9 @@
       </div>
       <label class="visual-leve" title="Reduz a resolução interna e limita a renderização a 30 quadros por segundo">
         <input type="checkbox" id="modo-leve"> Modo leve
+      </label>
+      <label class="visual-leve" id="opcao-mouse-3d" title="Esc libera o mouse. O navegador pode mostrar um aviso ao centralizar.">
+        <input type="checkbox" id="centralizar-mouse-3d"> Centralizar mouse no 3D
       </label>
     </fieldset>
     <div class="acoes">
@@ -7173,11 +7179,27 @@ function movimento3D(dt,dx,dy) {
 function limpaMouse3D() {
   mouse3D=null;
 }
+function querMouseCentral3D() {
+  return tela('centralizar-mouse-3d').checked&&!matchMedia('(pointer: coarse)').matches;
+}
+function atualizaDicaMouse3D() {
+  const canvas=tela('jogo-3d');
+  tela('dica-mouse-3d').hidden=canvas.hidden||!querMouseCentral3D()||
+    !canvas.requestPointerLock||document.pointerLockElement===canvas;
+}
+function centralizaMouse3D() {
+  const canvas=tela('jogo-3d');
+  if(canvas.hidden||!querMouseCentral3D()||!canvas.requestPointerLock||document.pointerLockElement||
+    window.navigator?.userActivation?.isActive===false)return;
+  try{canvas.requestPointerLock()?.catch(atualizaDicaMouse3D);}catch{atualizaDicaMouse3D();}
+}
 function sincronizaTela3D() {
   const canvas=tela('jogo-3d'),ativo=estado===PRONTO&&visualJogo==='3d';
   canvas.hidden=!ativo;tela('guia-3d').hidden=!ativo;
   arrasto3D=null;
   limpaMouse3D();
+  if(!ativo&&document.pointerLockElement===canvas)document.exitPointerLock?.();
+  atualizaDicaMouse3D();
 }
 function erroVisual3D() {
   visualJogo='2d';tela('visao-3d').checked=false;tela('visao-2d').checked=true;
@@ -7191,7 +7213,11 @@ function preparaEntrada3D() {
     if(visualJogo==='3d')erroVisual3D();
   });
   canvas.addEventListener('pointerdown',e=>{
-    if(canvas.hidden||e.pointerType==='mouse')return;
+    if(canvas.hidden)return;
+    if(e.pointerType==='mouse'){
+      if(e.button===0)centralizaMouse3D();
+      return;
+    }
     limpaMouse3D();
     arrasto3D={id:e.pointerId,x:e.clientX,y:e.clientY};
     canvas.setPointerCapture?.(e.pointerId);
@@ -7199,6 +7225,7 @@ function preparaEntrada3D() {
   canvas.addEventListener('pointermove',e=>{
     if(canvas.hidden)return;
     if(e.pointerType==='mouse'){
+      if(document.pointerLockElement===canvas)return;
       const x=e.clientX,y=e.clientY;
       if(mouse3D)gira3D(x-mouse3D.x,y-mouse3D.y);
       mouse3D={x,y};
@@ -7212,6 +7239,15 @@ function preparaEntrada3D() {
     canvas.addEventListener(evento,e=>{if(arrasto3D?.id===e.pointerId)arrasto3D=null;});
   canvas.addEventListener('pointerleave',limpaMouse3D);
   addEventListener('blur',limpaMouse3D);
+  canvas.addEventListener('mousemove',e=>{
+    if(!canvas.hidden&&document.pointerLockElement===canvas)gira3D(e.movementX,e.movementY);
+  });
+  document.addEventListener?.('pointerlockchange',()=>{
+    limpaMouse3D();
+    if(canvas.hidden&&document.pointerLockElement===canvas)document.exitPointerLock?.();
+    atualizaDicaMouse3D();
+  });
+  document.addEventListener?.('pointerlockerror',atualizaDicaMouse3D);
 }
 
 /* ===================== INTERFACE E CONTROLES ===================== */
@@ -7414,6 +7450,7 @@ function mudaEstado(novo) {
   tela('emblema-badu').hidden=tela('escolha-badu').hidden=!escolhaInicial;
   if(estado!==PRONTO && mesaNoite?.fala)calaMesa();
   sincronizaTela3D();
+  if(novo===PRONTO)centralizaMouse3D();
   ajustaSom();
 }
 function atualizaDescricaoModo() {
